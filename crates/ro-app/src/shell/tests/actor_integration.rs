@@ -84,12 +84,9 @@ fn actor_panic_terminalizes_pending_and_later_shutdown_requests() {
 
     assert!(handle.dispatch(Command::Bootstrap));
     let pending = handle.shutdown();
-    assert_eq!(
-        pending
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap(),
-        ShutdownOutcome::Unclean
-    );
+    // The actor panics on the load and ends; its exit answers the request.
+    pending.workers.join_for_test();
+    assert_eq!(pending.recv().unwrap(), ShutdownOutcome::Unclean);
     assert_eq!(handle.shutdown().recv().unwrap(), ShutdownOutcome::Unclean);
     assert_eq!(
         terminal_rx.recv().unwrap(),
@@ -164,7 +161,7 @@ fn assert_startup_panic_cleanup(panic_on_setting_read: bool) {
 
     assert_eq!(
         terminal_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv()
             .expect("guarded construction panic must reach the terminal callback"),
         ShellTerminalFailure::ActorExitedUnexpectedly
     );
@@ -231,9 +228,7 @@ fn suspended_actor_enters_no_external_port_before_composition_admission() {
     )
     .expect("suspended Shell construction");
 
-    assert!(handle.wait_until_startup_suspended(
-        std::time::Instant::now() + std::time::Duration::from_secs(2)
-    ));
+    assert!(handle.wait_until_startup_suspended());
     assert_eq!(maintain_calls.load(std::sync::atomic::Ordering::Acquire), 0);
     assert_eq!(
         store
@@ -249,7 +244,7 @@ fn suspended_actor_enters_no_external_port_before_composition_admission() {
     assert!(!handle.admit_startup(), "admission is exactly once");
     assert_eq!(
         terminal_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv()
             .expect("guarded startup panic reaches the published owner"),
         ShellTerminalFailure::ActorExitedUnexpectedly
     );
@@ -314,9 +309,7 @@ fn terminal_barrier_cancels_suspended_startup_without_external_admission() {
     )
     .expect("suspended Shell construction");
 
-    assert!(handle.wait_until_startup_suspended(
-        std::time::Instant::now() + std::time::Duration::from_secs(2)
-    ));
+    assert!(handle.wait_until_startup_suspended());
     assert_eq!(handle.shutdown().recv().unwrap(), ShutdownOutcome::Clean);
     assert_eq!(maintain_calls.load(std::sync::atomic::Ordering::Acquire), 0);
     assert_eq!(
@@ -364,7 +357,9 @@ fn spawned_actor_processes_dispatched_commands() {
     .expect("spawn test shell");
     handle.dispatch(Command::SetWindowSize(Size::new(1200.0, 800.0)));
     handle.dispatch(Command::Bootstrap);
-    let projection = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(2)).ok())
+    settle(&handle);
+    let projection = rx
+        .try_iter()
         .find(|p| matches!(p, Projection::Items(_)))
         .expect("bootstrap must project an items snapshot");
     let Projection::Items(s) = projection else {
@@ -376,9 +371,7 @@ fn spawned_actor_processes_dispatched_commands() {
 #[test]
 fn slow_history_sqlite_read_never_blocks_shell_coordination() {
     let store = Arc::new(FakeStore::default());
-    store
-        .history_delay_ms
-        .store(500, std::sync::atomic::Ordering::Release);
+    let (reading, go) = store.hold_history();
     let (tx, rx) = std::sync::mpsc::channel();
     let handle = spawn(
         Arc::new(FakeEngine::default()),
@@ -393,24 +386,27 @@ fn slow_history_sqlite_read_never_blocks_shell_coordination() {
     .expect("spawn test shell");
     assert!(handle.dispatch(Command::SetWindowSize(Size::new(1200.0, 800.0))));
     assert!(handle.dispatch(Command::Bootstrap));
-    assert!(
-        std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(2)).ok())
-            .any(|projection| matches!(projection, Projection::Items(_)))
-    );
+    settle(&handle);
+    assert!(rx
+        .try_iter()
+        .any(|projection| matches!(projection, Projection::Items(_))));
 
-    let started = std::time::Instant::now();
     assert!(handle.dispatch(Command::Search("slow".into())));
+    assert_eq!(
+        reading.recv().unwrap(),
+        "ro-store-reader",
+        "the read is not the shell's own"
+    );
+    // The read is still held, and the shell goes on with its work.
     assert!(handle.dispatch(Command::Open));
-    let opened = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_millis(250)).ok())
-        .find_map(|projection| match projection {
-            Projection::Items(items) if items.tabs.len() == 2 => Some(items),
-            _ => None,
-        });
+    settle(&handle);
     assert!(
-        opened.is_some(),
+        rx.try_iter().any(
+            |projection| matches!(projection, Projection::Items(items) if items.tabs.len() == 2)
+        ),
         "shell actor stalled behind SQLite history"
     );
-    assert!(started.elapsed() < std::time::Duration::from_millis(400));
+    drop(go);
 }
 
 #[test]
@@ -431,7 +427,9 @@ fn tracked_operation_has_exact_admission_and_actor_disposition_id() {
     assert!(handle.dispatch(Command::Bootstrap));
     assert!(handle.dispatch_operation("operation-7".into(), Command::Open));
 
-    let completion = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(2)).ok())
+    settle(&handle);
+    let completion = rx
+        .try_iter()
         .find_map(|projection| match projection {
             Projection::OperationProcessed(completion) => Some(completion),
             _ => None,
@@ -467,7 +465,9 @@ fn spawned_shutdown_is_ordered_behind_prior_commands() {
     .expect("spawn test shell");
     handle.dispatch(Command::SetWindowSize(Size::new(1200.0, 800.0)));
     handle.dispatch(Command::Bootstrap);
-    let state = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(2)).ok())
+    settle(&handle);
+    let state = rx
+        .try_iter()
         .find_map(|projection| match projection {
             Projection::Items(state) => Some(state),
             _ => None,
@@ -566,8 +566,9 @@ fn a_mini_windows_actions_cross_the_operation_admission_boundary_and_settle() {
         value: "mini".into(),
     }));
     assert!(handle.dispatch(Command::OpenExternal(vec!["https://example.com/".into()])));
-    let next = || rx.recv_timeout(std::time::Duration::from_secs(2)).ok();
-    let window = std::iter::from_fn(next)
+    settle(&handle);
+    let window = rx
+        .try_iter()
         .find_map(|projection| match projection {
             Projection::MiniOpened(opened) => Some(opened.window),
             _ => None,
@@ -599,18 +600,16 @@ fn a_mini_windows_actions_cross_the_operation_admission_boundary_and_settle() {
         ),
         "the Open in ro request was refused at admission"
     );
+    settle(&handle);
     let mut settled = Vec::new();
     let mut closed = None;
-    for projection in std::iter::from_fn(next) {
+    for projection in rx.try_iter() {
         match projection {
             Projection::OperationProcessed(completion) => {
                 settled.push((completion.operation_id, completion.outcome));
             }
             Projection::MiniClosed(view) => closed = Some(view),
             _ => {}
-        }
-        if settled.len() == 2 && closed.is_some() {
-            break;
         }
     }
     // The handoff waits for its native work: the page leaves the mini

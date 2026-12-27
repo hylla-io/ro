@@ -330,6 +330,17 @@ impl StoreReadQueue {
         self.inner.state.lock().unwrap().surface_calls.len()
     }
 
+    #[cfg(test)]
+    fn is_idle_for_test(&self) -> bool {
+        let state = self.inner.state.lock().unwrap();
+        state.history.is_none()
+            && state.surface_calls.is_empty()
+            && state.extension_calls.is_empty()
+            && state.favicon_batch.is_none()
+            && state.favicons.is_empty()
+            && state.favicon_probes.is_empty()
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -775,35 +786,26 @@ impl Drop for StoreReaderStopGuard {
     }
 }
 
-/// The worker loop with its delivery injected, so a test can drive the real
-/// queue and the real request handling without an actor behind it.
+/// The worker loop on the caller's own thread, until nothing is queued: a test
+/// drives the real queue and the real request handling with no thread to
+/// schedule and no clock to wait on. `deliver` may queue more work, which is
+/// served in the same drain, unless it only came with the last request's change.
 #[cfg(test)]
-pub(crate) fn run_for_test(
-    store: SharedStore,
-    queue: StoreReadQueue,
-    sink: std::sync::mpsc::Sender<StoreReadResult>,
-) {
-    run_with(store, queue, move |result| sink.send(result).is_ok());
-}
-
-/// The same loop on the caller's own thread, until every queued surface call
-/// is answered: no thread to schedule and no clock to wait on.
-#[cfg(test)]
-pub(crate) fn drain_surface_calls_for_test(
+pub(crate) fn drain_for_test(
     store: SharedStore,
     queue: &StoreReadQueue,
-) -> Vec<StoreReadResult> {
-    let mut results = Vec::new();
-    if queue.pending_surface_calls_for_test() > 0 {
-        run_with(store, queue.clone(), |result| {
-            results.push(result);
-            if queue.pending_surface_calls_for_test() == 0 {
-                queue.stop();
-            }
-            true
-        });
+    mut deliver: impl FnMut(StoreReadResult),
+) {
+    if queue.is_idle_for_test() {
+        queue.stop();
     }
-    results
+    run_with(store, queue.clone(), |result| {
+        deliver(result);
+        if queue.is_idle_for_test() {
+            queue.stop();
+        }
+        true
+    });
 }
 
 /// Candidates handed to ranking. Larger than what is shown, so recorded

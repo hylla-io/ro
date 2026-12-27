@@ -58,15 +58,34 @@ fn sleep_stops_the_clock_and_work_counts_apart_from_sites() {
     shell.handle(Command::Bootstrap);
     let id = active_id(&screen);
     navigate_and_commit(&mut shell, id, "https://github.com/");
-    shell.handle(Command::SetAppActive(true));
-
-    shell.handle(Command::SetSystemAwake(false));
+    // What the site may count at most: the time around each step that shows it.
+    // A busy machine stretches both, so the bound holds however slow it is.
+    let mut shown = std::time::Duration::ZERO;
+    let mut on_site = |shell: &mut Shell, steps: Vec<Command>| {
+        let from = std::time::Instant::now();
+        for step in steps {
+            shell.handle(step);
+        }
+        shown += from.elapsed();
+    };
+    on_site(
+        &mut shell,
+        vec![Command::SetAppActive(true), Command::SetSystemAwake(false)],
+    );
     pause();
-    shell.handle(Command::SetSystemAwake(true));
-    shell.handle(Command::ShowBrowserPage(Some(crate::BrowserPage::Work)));
+    on_site(
+        &mut shell,
+        vec![
+            Command::SetSystemAwake(true),
+            Command::ShowBrowserPage(Some(crate::BrowserPage::Work)),
+        ],
+    );
     pause();
-    shell.handle(Command::ShowBrowserPage(None));
-    shell.handle(Command::Tick);
+    on_site(
+        &mut shell,
+        vec![Command::ShowBrowserPage(None), Command::Tick],
+    );
+    let shown = i64::try_from(shown.as_millis()).unwrap();
 
     let totals = spent(&store);
     let work = totals
@@ -80,7 +99,10 @@ fn sleep_stops_the_clock_and_work_counts_apart_from_sites() {
         .map(|(_, ms, _)| *ms)
         .unwrap_or_default();
     assert!(work >= 40, "work counted {work} ms");
-    assert!(github < 40, "sleep was counted: {github} ms");
+    assert!(
+        github <= shown,
+        "sleep was counted: {github} ms of {shown} ms shown"
+    );
 }
 
 #[test]
@@ -206,9 +228,7 @@ fn refused_focus_record_is_retained_retried_once_and_blocks_false_clean_shutdown
         ack,
     );
     assert_eq!(
-        result
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap(),
+        result.try_recv().unwrap(),
         crate::api::ShutdownOutcome::Unclean
     );
     store

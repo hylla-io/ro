@@ -350,7 +350,9 @@ pub(crate) struct FakeEngine {
     shutdown_calls: std::sync::atomic::AtomicUsize,
     shutdown_order: Mutex<Option<Arc<Mutex<Vec<&'static str>>>>>,
     panic_on_shutdown: std::sync::atomic::AtomicBool,
-    skip_shutdown_callback: std::sync::atomic::AtomicBool,
+    /// Shutdown keeps its callback here and never answers it.
+    hold_shutdown_callback: std::sync::atomic::AtomicBool,
+    held_shutdowns: Mutex<Vec<ShutdownCallback>>,
     reject_create_dispatch: std::sync::atomic::AtomicBool,
     reject_navigation_dispatch: std::sync::atomic::AtomicBool,
     reject_discard_dispatch: std::sync::atomic::AtomicBool,
@@ -1274,16 +1276,20 @@ impl Engine for FakeEngine {
                 .load(std::sync::atomic::Ordering::Acquire),
             "injected engine shutdown panic"
         );
-        if !self
-            .skip_shutdown_callback
+        if self
+            .hold_shutdown_callback
             .load(std::sync::atomic::Ordering::Acquire)
         {
+            self.held_shutdowns.lock().unwrap().push(done);
+        } else {
             done(self.shutdown_result.lock().unwrap().unwrap_or(true));
         }
     }
 }
 
 type BackupClearCallback = Box<dyn FnOnce(bool) + Send>;
+
+type ShutdownCallback = Box<dyn FnOnce(bool) + Send>;
 
 type SiteUpdateCallback = Box<dyn FnOnce(ro_core::ports::store::BlockerSiteUpdateOutcome) + Send>;
 
@@ -1344,10 +1350,20 @@ pub(crate) struct FakeStore {
     history: Vec<ro_core::ports::store::HistoryHit>,
     /// Saved pages `bookmarks` answers a search with, as (title, address).
     saved_pages: Vec<(&'static str, &'static str)>,
+    /// The profile each read of everything saved or visited named.
+    whole_reads: Mutex<Vec<ProfileId>>,
+    /// What `bookmarks` lists as everything saved.
+    bookmark_tree: Vec<ro_core::bookmarks::BookmarkNode>,
     /// What each import wrote, with the profile it named, in order.
     imported: Mutex<Vec<(ProfileId, crate::ImportWork)>>,
-    history_delay_ms: std::sync::atomic::AtomicU64,
-    history_started: std::sync::atomic::AtomicBool,
+    /// Every launcher read of the history, with the profile it named.
+    history_searches: Mutex<Vec<(ProfileId, String)>>,
+    /// Holds the next launcher read of the history, once.
+    history_gate: Mutex<Option<HistoryGate>>,
+    /// Hears of every saved session.
+    save_watch: Mutex<Option<std::sync::mpsc::Sender<SessionState>>>,
+    /// Checked history reads fail, as of a profile the store cannot read.
+    history_unreadable: std::sync::atomic::AtomicBool,
     visits: Mutex<Vec<String>>,
     recorded_visits: Mutex<Vec<ro_core::ports::store::HistoryVisit>>,
     /// The sign-ins each recorded visit was made with, by address.
@@ -1421,7 +1437,42 @@ type AvatarWrite = (
     Option<Arc<Vec<u8>>>,
 );
 
+/// Holds one history read until the test lets it go.
+struct HistoryGate {
+    /// The name of the thread that reads.
+    started: std::sync::mpsc::Sender<String>,
+    /// Closed when the test drops its end.
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl HistoryGate {
+    fn hold(self) {
+        let reader = std::thread::current().name().unwrap_or_default().to_owned();
+        // The shell's own thread is never held: the test must be able to say
+        // that it read, not hang behind it.
+        let held = reader != "ro-shell";
+        let _ = self.started.send(reader);
+        if held {
+            let _ = self.release.recv();
+        }
+    }
+}
+
 impl FakeStore {
+    /// Holds the next launcher read. The first end tells who reads once the
+    /// read is under way; dropping the second lets it go.
+    fn hold_history(
+        &self,
+    ) -> (
+        std::sync::mpsc::Receiver<String>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (started, reading) = std::sync::mpsc::channel();
+        let (go, release) = std::sync::mpsc::channel();
+        *self.history_gate.lock().unwrap() = Some(HistoryGate { started, release });
+        (reading, go)
+    }
+
     fn complete_blocker_update(&self, outcome: BlockerConfigUpdateOutcome) {
         let (_, _, _, done) = self
             .held_blocker_updates
@@ -1652,8 +1703,11 @@ impl Store for FakeStore {
                 .load(std::sync::atomic::Ordering::Acquire),
             "injected store save panic"
         );
-        *self.saved.lock().unwrap() = Some(session);
+        *self.saved.lock().unwrap() = Some(session.clone());
         self.events.lock().unwrap().push("save");
+        if let Some(watch) = self.save_watch.lock().unwrap().as_ref() {
+            let _ = watch.send(session);
+        }
     }
     fn flush(&self) -> bool {
         if let Some(order) = self.barrier_order.lock().unwrap().as_ref() {
@@ -1968,19 +2022,37 @@ impl Store for FakeStore {
     }
     fn search_history(
         &self,
-        _profile: ProfileId,
-        _query: &str,
+        profile: ProfileId,
+        query: &str,
         _limit: u32,
     ) -> Vec<ro_core::ports::store::HistoryHit> {
-        self.history_started
-            .store(true, std::sync::atomic::Ordering::Release);
-        let delay = self
-            .history_delay_ms
-            .load(std::sync::atomic::Ordering::Acquire);
-        if delay != 0 {
-            std::thread::sleep(std::time::Duration::from_millis(delay));
+        self.history_searches
+            .lock()
+            .unwrap()
+            .push((profile, query.to_owned()));
+        let gate = self.history_gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.hold();
         }
         self.history.clone()
+    }
+    fn history_page_checked(
+        &self,
+        profile: ProfileId,
+        query: &str,
+        since: Option<i64>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<ro_core::ports::store::HistoryVisit>, ro_core::ports::store::HistoryPageError>
+    {
+        if self
+            .history_unreadable
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(ro_core::ports::store::HistoryPageError::Unavailable);
+        }
+        self.whole_reads.lock().unwrap().push(profile);
+        Ok(self.history_page(profile, query, since, before, limit))
     }
     fn import_history(
         &self,
@@ -2010,6 +2082,10 @@ impl Store for FakeStore {
         use ro_core::bookmarks::{BookmarkNode, BookmarkReply, BookmarkRequest};
         let query = match request {
             BookmarkRequest::Search { query } => query,
+            BookmarkRequest::All => {
+                self.whole_reads.lock().unwrap().push(profile);
+                return BookmarkReply::Nodes(self.bookmark_tree.clone());
+            }
             BookmarkRequest::Import { folder, nodes } => {
                 let added = nodes.len() as u32;
                 self.imported
@@ -2596,6 +2672,16 @@ fn setup() -> (Shell, Arc<FakeEngine>, Screen) {
     setup_with(Arc::new(FakeStore::default()))
 }
 
+/// Returns once the actor has handled every command dispatched before this:
+/// its queue is in order, so the answer comes after them. What they projected
+/// has been sent by then.
+fn settle(handle: &Handle) {
+    handle
+        .window_tabs(ProfileId::from(0))
+        .recv()
+        .expect("the actor answers in order");
+}
+
 /// A running actor with its first window shown: the handle and the profile,
 /// space and tab it opened with.
 pub(super) fn started(store: Arc<FakeStore>) -> (Handle, ProfileId, SpaceId, ItemId) {
@@ -2613,7 +2699,9 @@ pub(super) fn started(store: Arc<FakeStore>) -> (Handle, ProfileId, SpaceId, Ite
     .expect("spawn test shell");
     assert!(handle.dispatch(Command::SetWindowSize(Size::new(1200.0, 800.0))));
     assert!(handle.dispatch(Command::Bootstrap));
-    let state = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(2)).ok())
+    settle(&handle);
+    let state = rx
+        .try_iter()
         .find_map(|projection| match projection {
             Projection::Items(state) if state.profile.is_some() => Some(state),
             _ => None,

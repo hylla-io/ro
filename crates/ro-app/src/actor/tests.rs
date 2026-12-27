@@ -255,17 +255,11 @@ fn last_handle_exit_consumes_the_agent_lifecycle_once() {
     let (agent_lifecycle, agent_probe) = agent_lifecycle_probe();
     let handle = spawn_agentic_with_test_workers(agent_lifecycle, spawn_worker)
         .expect("spawn agentic test shell");
+    let workers = handle.workers.clone();
     drop(handle);
+    // The actor ends once the last handle is gone; its exit is the cleanup.
+    workers.join_for_test();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while agent_probe
-        .shutdown_calls
-        .load(std::sync::atomic::Ordering::Acquire)
-        == 0
-        && std::time::Instant::now() < deadline
-    {
-        std::thread::yield_now();
-    }
     assert_eq!(
         agent_probe
             .shutdown_calls

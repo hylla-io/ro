@@ -372,7 +372,7 @@ mod tests {
         let profile = shell.windows.focused().unwrap().profile;
         let space = shell.windows.focused().unwrap().space;
         let submit = |shell: &Shell, call| {
-            let (submission, receipt) = WorkDocumentSubmission::prepare_bound(
+            let (submission, mut receipt) = WorkDocumentSubmission::prepare_bound(
                 &crate::work_authoring::Pending::default(),
                 WorkRequest::Environment {
                     call,
@@ -384,7 +384,7 @@ mod tests {
             )
             .unwrap();
             shell.work_document(submission);
-            wait(&receipt).map(|projection| projection.reply)
+            wait(&mut receipt).map(|projection| projection.reply)
         };
         let WorkReply::Environment(WorkEnvironmentReply::Composer { draft }) = submit(
             &shell,
@@ -427,7 +427,7 @@ mod tests {
             )
             .unwrap();
         assert!(
-            matches!(receive.recv_timeout(Duration::from_secs(5)).unwrap().unwrap(), WorkReply::Environment(WorkEnvironmentReply::Composer { draft }) if draft.text == "regular profile words")
+            matches!(receive.recv().unwrap().unwrap(), WorkReply::Environment(WorkEnvironmentReply::Composer { draft }) if draft.text == "regular profile words")
         );
         assert!(store.flush());
     }
@@ -521,7 +521,7 @@ mod tests {
         let profile = shell.windows.focused().unwrap().profile;
         let queue = crate::actor::CommandQueue::new();
         let handle = crate::actor::Handle::new(queue.clone());
-        let request = handle
+        let mut request = handle
             .work_document(WorkIntent::Create {
                 objective: "Compare local model deployment options".into(),
             })
@@ -531,7 +531,7 @@ mod tests {
         let duplicate = command.clone();
         shell.handle(command);
         shell.handle(duplicate); // cloned Command owns only the same one-shot payload
-        let projection = wait(&request).unwrap();
+        let projection = wait(&mut request).unwrap();
         assert!(
             request.try_recv().is_none(),
             "a known outcome cannot become uncertain later"
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(work.objective_author, WorkAuthor::User);
         assert_eq!(work.status, WorkAuthoringStatus::Draft);
         assert!(work.plan.is_none());
-        let request = handle
+        let mut request = handle
             .work_document(WorkIntent::Edit {
                 id,
                 expected: work.revision,
@@ -557,7 +557,7 @@ mod tests {
             })
             .unwrap();
         shell.handle(queue.try_recv().unwrap());
-        let WorkReply::Snapshot(questioned) = wait(&request).unwrap().reply else {
+        let WorkReply::Snapshot(questioned) = wait(&mut request).unwrap().reply else {
             panic!()
         };
         assert_eq!(questioned.status, WorkAuthoringStatus::NeedsInput);
@@ -565,9 +565,12 @@ mod tests {
         let mut private = shell.profiles.remove(profile).unwrap();
         private.kind = ro_core::profiles::ProfileKind::Incognito;
         assert!(shell.profiles.insert(private));
-        let request = handle.work_document(WorkIntent::Read { id }).unwrap();
+        let mut request = handle.work_document(WorkIntent::Read { id }).unwrap();
         shell.handle(queue.try_recv().unwrap());
-        assert!(matches!(wait(&request), Err(WorkError::ProfileUnavailable)));
+        assert!(matches!(
+            wait(&mut request),
+            Err(WorkError::ProfileUnavailable)
+        ));
         assert_eq!(
             store.shutdown_until(Instant::now() + Duration::from_secs(5)),
             ro_core::ports::store::StoreShutdownOutcome::Clean
@@ -592,7 +595,7 @@ mod tests {
         let submit = |shell: &Shell, call| {
             // Deliberately forged flags: the actor must replace them from its
             // actual selected profile, Space and tab ownership.
-            let (submission, request) = WorkDocumentSubmission::prepare_bound(
+            let (submission, mut request) = WorkDocumentSubmission::prepare_bound(
                 &crate::work_authoring::Pending::default(),
                 WorkRequest::Environment {
                     call,
@@ -604,7 +607,7 @@ mod tests {
             )
             .unwrap();
             shell.work_document(submission);
-            wait(&request).map(|value| value.reply)
+            wait(&mut request).map(|value| value.reply)
         };
         assert!(matches!(
             submit(
@@ -673,15 +676,8 @@ mod tests {
             ro_core::ports::store::StoreShutdownOutcome::Clean
         );
     }
-    fn wait(request: &crate::WorkDocumentRequest) -> Result<WorkDocumentProjection, WorkError> {
-        // A hang guard, not a speed bound: a busy parallel suite starves the store thread.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Some(reply) = request.try_recv() {
-                return reply;
-            }
-            assert!(Instant::now() < deadline, "Work Store callback deadline");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+    /// The Store's callback wakes this, however long its thread waits for a turn.
+    fn wait(request: &mut crate::WorkDocumentRequest) -> Result<WorkDocumentProjection, WorkError> {
+        crate::reply::block_on(request)
     }
 }

@@ -25,17 +25,9 @@ fn browsed() -> (
 
 /// Runs the reader until it has nothing more to deliver.
 fn drain(shell: &mut Shell, store: Arc<FakeStore>, queue: crate::store_reads::StoreReadQueue) {
-    let reader_store: SharedStore = store;
-    let reader_queue = queue.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        crate::store_reads::run_for_test(reader_store, reader_queue, tx);
-    });
-    while let Ok(result) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
+    crate::store_reads::drain_for_test(store, &queue, |result| {
         shell.handle(Command::StoreRead(result));
-    }
-    queue.stop();
-    worker.join().unwrap();
+    });
 }
 
 fn ask(shell: &mut Shell, profile: ProfileId, request: u64, call: ExtensionDataCall) {

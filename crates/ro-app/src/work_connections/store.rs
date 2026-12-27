@@ -740,9 +740,7 @@ mod tests {
         );
         let saving = tokens.clone();
         let save = std::thread::spawn(move || saving.save("inflight secret"));
-        started
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
+        started.recv().unwrap();
         let retiring = store.clone();
         let vault = TokenVault(value.clone());
         let (done, erased) = std::sync::mpsc::channel();
@@ -757,10 +755,8 @@ mod tests {
         assert!(save.join().unwrap());
         cleanup.join().unwrap();
         assert!(premature.is_none());
-        erased
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap()
-            .unwrap();
+        // Its thread has ended, so the answer is here or never comes.
+        erased.try_recv().unwrap().unwrap();
         assert!(value.lock().unwrap().is_none());
         assert!(!tokens.save("late secret"));
         assert!(value.lock().unwrap().is_none());

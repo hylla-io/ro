@@ -199,10 +199,7 @@ async fn inspect(
 mod tests {
     use super::super::worker::await_worker;
     use super::*;
-    use std::{
-        sync::atomic::{AtomicBool, AtomicUsize},
-        time::Instant,
-    };
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
     fn output() -> Output {
         Output {
             text: String::new(),
@@ -245,10 +242,13 @@ mod tests {
         let cleaned = Arc::new(AtomicBool::new(false));
         let ack = cleaned.clone();
         let slots = Arc::new(Slots::new(1));
+        let (resume, held) = std::sync::mpsc::channel::<()>();
         let worker = launch_owned(slots.reserve().unwrap(), move || {
             let snapshot = Snapshot::fixture(&[("inert.txt", b"inert")]);
             // An injected blocking read: no source path outside this owned fixture.
-            std::thread::sleep(Duration::from_millis(180));
+            // It ends only when released; the bound keeps a broken wait from
+            // hanging the test.
+            let _ = held.recv_timeout(Duration::from_secs(3));
             let result = current.check().map(|_| {
                 launched.fetch_add(1, Ordering::SeqCst);
                 output()
@@ -257,7 +257,6 @@ mod tests {
             ack.store(true, Ordering::Release);
             result
         });
-        let began = Instant::now();
         let result = await_worker(
             worker,
             &control,
@@ -267,9 +266,12 @@ mod tests {
         )
         .await;
         assert!(matches!(result, Err(Failure::CleanupPending)));
-        assert!(began.elapsed() < Duration::from_millis(150));
-        assert!(!cleaned.load(Ordering::Acquire));
+        assert!(
+            !cleaned.load(Ordering::Acquire),
+            "the answer came while the read was still stalled"
+        );
         assert!(slots.reserve().is_err());
+        resume.send(()).unwrap();
         tokio::time::timeout(Duration::from_secs(2), async {
             while !cleaned.load(Ordering::Acquire) || slots.outstanding() != 0 {
                 tokio::time::sleep(Duration::from_millis(5)).await;

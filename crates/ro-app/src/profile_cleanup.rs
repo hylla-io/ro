@@ -47,7 +47,6 @@ impl ProfileCleanup for CleanupWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn cleanup_admission_is_bounded_while_an_owner_is_blocked_and_failures_do_not_prove_erasure() {
@@ -68,7 +67,7 @@ mod tests {
             ProfileId::from(1),
             Box::new(move |success| first_done.send(success).unwrap())
         ));
-        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        waiting.recv().unwrap();
         for _ in 0..ro_core::session::MAX_SESSION_PROFILES {
             let done = done.clone();
             assert!(worker.release(
@@ -82,8 +81,11 @@ mod tests {
         );
         resume.send(()).unwrap();
         assert!(!overflow);
+        // Only the admitted cleanups can answer now, so one that never does
+        // ends the wait.
+        drop(done);
         for _ in 0..=ro_core::session::MAX_SESSION_PROFILES {
-            assert!(!proof.recv_timeout(Duration::from_secs(5)).unwrap());
+            assert!(!proof.recv().unwrap());
         }
     }
 }

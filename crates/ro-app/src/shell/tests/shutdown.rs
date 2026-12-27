@@ -230,9 +230,7 @@ fn shutdown_deadline_includes_time_spent_waiting_before_actor_processing() {
 #[test]
 fn store_read_quiescence_failure_still_terminates() {
     let store = Arc::new(FakeStore::default());
-    store
-        .history_delay_ms
-        .store(200, std::sync::atomic::Ordering::Release);
+    let (reading, go) = store.hold_history();
     let reads = StoreReadQueue::new();
     let callback_owner = crate::actor::Handle::new(CommandQueue::new());
     let reader = {
@@ -247,17 +245,7 @@ fn store_read_quiescence_failure_still_terminates() {
         "blocked real reader".into(),
         crate::store_reads::Sources::HISTORY
     ));
-    let started_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while !store
-        .history_started
-        .load(std::sync::atomic::Ordering::Acquire)
-        && std::time::Instant::now() < started_deadline
-    {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    assert!(store
-        .history_started
-        .load(std::sync::atomic::Ordering::Acquire));
+    reading.recv().expect("the reader enters the Store");
 
     let mut shell = Shell::with_store_reads(
         ShellPorts::new(
@@ -274,12 +262,13 @@ fn store_read_quiescence_failure_still_terminates() {
 
     let (ack, done) = sync_channel(1);
     shell.handle(Command::Shutdown {
-        deadline: std::time::Instant::now() + std::time::Duration::from_millis(1),
+        deadline: test_shutdown_deadline(),
         ack,
     });
     assert_eq!(done.recv().unwrap(), ShutdownOutcome::Unclean);
 
-    assert!(reads.quiesce_until(std::time::Instant::now() + std::time::Duration::from_secs(2)));
+    // The first shutdown gave up on a read that was still held.
+    drop(go);
     let (ack, done) = sync_channel(1);
     shell.handle(Command::Shutdown {
         deadline: test_shutdown_deadline(),
@@ -289,6 +278,10 @@ fn store_read_quiescence_failure_still_terminates() {
     reader
         .join()
         .expect("real Store reader exits after shutdown");
+    assert!(
+        reads.quiesce_until(std::time::Instant::now()),
+        "no read is left in flight"
+    );
     drop(callback_owner);
 }
 
@@ -650,18 +643,19 @@ fn native_shutdown_timeout_is_bounded_and_terminal() {
     let (mut shell, engine, screen) = setup();
     shell.handle(Command::Bootstrap);
     engine
-        .skip_shutdown_callback
+        .hold_shutdown_callback
         .store(true, std::sync::atomic::Ordering::Release);
 
     let before = last(&screen).tabs.len();
-    let started = std::time::Instant::now();
+    let deadline = test_shutdown_deadline();
     let (ack, done) = sync_channel(1);
-    shell.handle(Command::Shutdown {
-        deadline: test_shutdown_deadline(),
-        ack,
-    });
-    assert_eq!(done.recv().unwrap(), ShutdownOutcome::Unclean);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    shell.handle(Command::Shutdown { deadline, ack });
+    assert_eq!(done.try_recv().unwrap(), ShutdownOutcome::Unclean);
+    assert_eq!(engine.held_shutdowns.lock().unwrap().len(), 1);
+    assert!(
+        std::time::Instant::now() >= deadline,
+        "it gave up at the deadline: the callback is still unanswered"
+    );
 
     // Native teardown may have happened even without its callback. The
     // shell must never resume and issue operations into a partial engine.

@@ -85,13 +85,12 @@ pub(crate) fn block_on<T>(future: impl Future<Output = T>) -> T {
     let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
     let mut cx = Context::from_waker(&waker);
     let mut future = std::pin::pin!(future);
-    for _ in 0..40 {
+    loop {
         if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
             return value;
         }
-        std::thread::park_timeout(std::time::Duration::from_millis(250));
+        std::thread::park();
     }
-    panic!("the future did not resolve within ten seconds");
 }
 
 #[cfg(test)]
@@ -99,12 +98,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_answer_sent_from_another_thread_wakes_the_waiting_reply() {
+    fn an_answer_wakes_the_reply_that_already_waits() {
+        #[derive(Default)]
+        struct Woken(std::sync::atomic::AtomicUsize);
+        impl std::task::Wake for Woken {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            }
+        }
+        let woken = Arc::new(Woken::default());
+        let waker = Waker::from(woken.clone());
+        let mut cx = Context::from_waker(&waker);
         let (replier, reply) = channel();
-        let sender = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            replier.send(7);
-        });
+        let mut reply = std::pin::pin!(reply);
+        assert_eq!(reply.as_mut().poll(&mut cx), Poll::Pending);
+        std::thread::spawn(move || replier.send(7)).join().unwrap();
+        assert_eq!(woken.0.load(std::sync::atomic::Ordering::Acquire), 1);
+        assert_eq!(reply.as_mut().poll(&mut cx), Poll::Ready(Some(7)));
+    }
+
+    #[test]
+    fn an_answer_sent_from_another_thread_reaches_a_blocked_caller() {
+        let (replier, reply) = channel();
+        let sender = std::thread::spawn(move || replier.send(7));
         assert_eq!(block_on(reply), Some(7));
         sender.join().unwrap();
     }

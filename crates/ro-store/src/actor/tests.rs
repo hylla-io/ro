@@ -4965,6 +4965,16 @@ fn checked_history_pages_distinguish_queue_refusal_timeout_and_storage_errors_fr
 }
 
 #[test]
+fn a_checked_history_page_of_a_profile_the_store_does_not_hold_is_refused_not_empty() {
+    let mut hub = Hub::in_memory().unwrap();
+    hub.save(&sample()).unwrap();
+    assert_eq!(
+        hub.history_page_checked(ProfileId::from(999_999), "", None, None, 10),
+        Err(HistoryPageError::Unavailable)
+    );
+}
+
+#[test]
 fn checked_history_pages_skip_disallowed_rows_without_shortening_export_pages() {
     let dir = tempfile::tempdir().unwrap();
     let profile = ProfileId::from(1);

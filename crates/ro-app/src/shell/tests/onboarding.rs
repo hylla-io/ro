@@ -448,11 +448,12 @@ fn all_queued_import_kinds_and_icons_keep_one_destination_after_focus_moves() {
             done: crate::ImportCompletion::new(move |added| send.send(added).unwrap()),
         });
     }
-    let results = crate::store_reads::drain_surface_calls_for_test(store.clone(), &queue);
-    assert_eq!(results.len(), 3);
-    for result in results {
+    let mut results = 0;
+    crate::store_reads::drain_for_test(store.clone(), &queue, |result| {
+        results += 1;
         shell.handle(Command::StoreRead(result));
-    }
+    });
+    assert_eq!(results, 3);
     assert_eq!(
         receive.try_iter().collect::<Vec<_>>(),
         [Some((1, false)); 3],

@@ -1,5 +1,5 @@
 use super::*;
-use ro_core::bookmarks::{BookmarkReply, BookmarkRequest};
+use ro_core::bookmarks::BookmarkNode;
 use ro_core::export::{ExportKind, ExportRefusal};
 
 fn exporting(
@@ -16,92 +16,47 @@ fn exporting(
     receive
 }
 
-/// Runs the real read worker over the real store, as the actor's reader thread
-/// would, and hands its answer back to the shell.
-fn drive(
-    shell: &mut Shell,
-    store: &Arc<ro_store::SqliteStore>,
-    queue: &crate::store_reads::StoreReadQueue,
-) {
-    let reader_store: SharedStore = store.clone();
-    let reader_queue = queue.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        crate::store_reads::run_for_test(reader_store, reader_queue, tx);
+/// Runs the real read worker, as the actor's reader thread would, and hands its
+/// answer back to the shell.
+fn drive(shell: &mut Shell, store: &Arc<FakeStore>, queue: &crate::store_reads::StoreReadQueue) {
+    let mut answers = 0;
+    crate::store_reads::drain_for_test(store.clone(), queue, |result| {
+        answers += 1;
+        shell.handle(Command::StoreRead(result));
     });
-    let result = rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("the reader must answer an export");
-    queue.stop();
-    worker.join().unwrap();
-    shell.handle(Command::StoreRead(result));
+    assert_eq!(answers, 1, "the reader must answer an export");
 }
 
-fn shell_over_real_store() -> (
-    Shell,
-    Arc<ro_store::SqliteStore>,
-    crate::store_reads::StoreReadQueue,
-    tempfile::TempDir,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(ro_store::SqliteStore::open(directory.path()).unwrap());
-    let mut shell = Shell::new(
-        Arc::new(FakeEngine::default()),
-        store.clone(),
-        Arc::new(FakeChrome),
-        Box::new(|_| {}),
-    );
-    shell.handle(Command::SetWindowSize(Size::new(1200.0, 800.0)));
+fn exporter(store: FakeStore) -> (Shell, Arc<FakeStore>, crate::store_reads::StoreReadQueue) {
+    let store = Arc::new(store);
+    let (mut shell, _engine, _screen) = setup_with(store.clone());
     shell.handle(Command::Bootstrap);
     let queue = crate::store_reads::StoreReadQueue::new();
     shell.store_reads = Some(queue.clone());
-    (shell, store, queue, directory)
-}
-
-/// The store answers within a bounded wait, which a machine running the whole
-/// suite at once can outlast; seeding asks again rather than fail the test.
-fn seeded(mut ask: impl FnMut() -> BookmarkReply) -> BookmarkReply {
-    for _ in 0..20 {
-        match ask() {
-            BookmarkReply::Failed(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
-            reply => return reply,
-        }
-    }
-    ask()
+    (shell, store, queue)
 }
 
 #[test]
 fn bookmarks_leave_as_a_netscape_file_with_their_folders() {
-    let (mut shell, store, queue, _directory) = shell_over_real_store();
-    shell.persist();
-    assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));
-    let profile = shell.windows.focused().unwrap().profile;
-    let BookmarkReply::Added(folder) = seeded(|| {
-        store.bookmarks(
-            profile,
-            BookmarkRequest::AddFolder {
-                parent: None,
-                title: "Reading & news".into(),
-            },
-        )
-    }) else {
-        panic!("folder");
+    let node = |id, parent, url: Option<&str>, title: &str, children| BookmarkNode {
+        id,
+        parent,
+        url: url.map(str::to_owned),
+        title: title.into(),
+        children,
     };
-    assert!(matches!(
-        seeded(|| store.bookmarks(
-            profile,
-            BookmarkRequest::AddLink {
-                parent: Some(folder),
-                title: "Rust".into(),
-                url: "https://www.rust-lang.org/".into(),
-                if_absent: false,
-            },
-        )),
-        BookmarkReply::Added(_)
-    ));
+    let (mut shell, store, queue) = exporter(FakeStore {
+        bookmark_tree: vec![
+            node(1, None, None, "Reading & news", 1),
+            node(2, Some(1), Some("https://www.rust-lang.org/"), "Rust", 0),
+        ],
+        ..Default::default()
+    });
+    let profile = shell.windows.focused().unwrap().profile;
 
     let reply = exporting(&mut shell, ExportKind::Bookmarks);
     drive(&mut shell, &store, &queue);
+    assert_eq!(*store.whole_reads.lock().unwrap(), [profile]);
 
     let html = reply.recv().unwrap().unwrap();
     assert!(html.starts_with("<!DOCTYPE NETSCAPE-Bookmark-file-1>"));
@@ -111,7 +66,7 @@ fn bookmarks_leave_as_a_netscape_file_with_their_folders() {
 
 #[test]
 fn history_leaves_as_a_csv_with_every_visit_across_pages() {
-    let (mut shell, store, queue, _directory) = shell_over_real_store();
+    let (mut shell, store, queue) = exporter(FakeStore::default());
     let profile = shell.windows.focused().unwrap().profile;
     for at in 0..450 {
         store.record_visit(
@@ -125,10 +80,14 @@ fn history_leaves_as_a_csv_with_every_visit_across_pages() {
             ro_core::logins::Jar::Main,
         );
     }
-    assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));
 
     let reply = exporting(&mut shell, ExportKind::History);
     drive(&mut shell, &store, &queue);
+    assert_eq!(
+        *store.whole_reads.lock().unwrap(),
+        [profile; 3],
+        "200, 200 and 50 visits, all of the focused profile"
+    );
     let csv = reply.recv().unwrap().unwrap();
     let lines: Vec<&str> = csv.split("\r\n").filter(|line| !line.is_empty()).collect();
     assert_eq!(lines[0], "date,title,url");
@@ -145,7 +104,7 @@ fn history_leaves_as_a_csv_with_every_visit_across_pages() {
 
 #[test]
 fn a_private_window_has_nothing_to_export_and_never_reads_the_store() {
-    let (mut shell, _store, queue, _directory) = shell_over_real_store();
+    let (mut shell, _store, queue) = exporter(FakeStore::default());
     shell.handle(Command::Run("window.newPrivate".into()));
 
     for kind in [ExportKind::Bookmarks, ExportKind::History] {
@@ -157,7 +116,7 @@ fn a_private_window_has_nothing_to_export_and_never_reads_the_store() {
 
 #[test]
 fn only_one_export_runs_at_a_time_and_a_shutdown_answers_the_one_waiting() {
-    let (mut shell, _store, queue, _directory) = shell_over_real_store();
+    let (mut shell, _store, queue) = exporter(FakeStore::default());
     let first = exporting(&mut shell, ExportKind::History);
     let second = exporting(&mut shell, ExportKind::Bookmarks);
     assert_eq!(second.recv().unwrap(), Err(ExportRefusal::Unavailable));
@@ -170,17 +129,11 @@ fn only_one_export_runs_at_a_time_and_a_shutdown_answers_the_one_waiting() {
 
 #[test]
 fn a_history_read_failure_refuses_export_instead_of_claiming_an_empty_backup() {
-    let (mut shell, store, queue, _directory) = shell_over_real_store();
-    shell.persist();
-    assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));
-    // A missing profile becomes an unavailable read, never successful EOF.
-    let removed = ProfileId::from(999_999);
-    shell.profiles.insert(ro_core::profiles::Profile {
-        id: removed,
-        name: "Unavailable".into(),
-        kind: ProfileKind::Named,
-    });
-    shell.windows.focused_mut().unwrap().profile = removed;
+    let (mut shell, store, queue) = exporter(FakeStore::default());
+    // The store refuses a profile it cannot read; it never says it is empty.
+    store
+        .history_unreadable
+        .store(true, std::sync::atomic::Ordering::Release);
     let reply = exporting(&mut shell, ExportKind::History);
     drive(&mut shell, &store, &queue);
     assert_eq!(reply.recv().unwrap(), Err(ExportRefusal::Unavailable));

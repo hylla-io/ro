@@ -186,24 +186,16 @@ impl ActorStartupGate {
     }
 
     #[cfg(test)]
-    fn wait_until_waiting(&self, deadline: std::time::Instant) -> bool {
+    fn wait_until_waiting(&self) -> bool {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while *state == ActorStartupState::Pending {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                return false;
-            }
-            let (next, timeout) = self
+            state = self
                 .changed
-                .wait_timeout(state, remaining)
+                .wait(state)
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            state = next;
-            if timeout.timed_out() && *state == ActorStartupState::Pending {
-                return false;
-            }
         }
         *state == ActorStartupState::Waiting
     }
@@ -443,6 +435,26 @@ impl WorkerThreads {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.actor.is_none() && state.timer.is_none()
+    }
+
+    /// Waits for every worker to end, however long the machine takes to run
+    /// them. Only for a test that has already told them to stop.
+    #[cfg(test)]
+    pub(super) fn join_for_test(&self) {
+        let workers = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            [
+                state.actor.take(),
+                state.timer.take(),
+                state.store_reader.take(),
+            ]
+        };
+        for worker in workers.into_iter().flatten() {
+            let _ = worker.join.join();
+        }
     }
 
     fn install_actor(&self, worker: WorkerThread) {
@@ -842,8 +854,8 @@ impl Handle {
     }
 
     #[cfg(test)]
-    pub(super) fn wait_until_startup_suspended(&self, deadline: std::time::Instant) -> bool {
-        self.startup.wait_until_waiting(deadline)
+    pub(super) fn wait_until_startup_suspended(&self) -> bool {
+        self.startup.wait_until_waiting()
     }
 
     /// Returns a non-owning callback ingress. Long-lived dependencies owned

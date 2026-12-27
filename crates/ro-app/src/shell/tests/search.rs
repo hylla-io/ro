@@ -604,14 +604,20 @@ fn new_tab_offers_places_to_go_and_leaves_commands_to_the_launcher() {
         && matches!(&result.action, SearchAction::RunCommand { id } if id == "nav.reload")));
 }
 
-/// Everything between the field and SQLite, with no doubles: a real profile
-/// database, the real read queue, and the real worker loop. The pieces each
-/// had coverage; the seam between them had none, and a history row has to
-/// cross all of it.
+/// Everything between the field and the store: the real read queue and the
+/// real worker loop. The pieces each had coverage; the seam between them had
+/// none, and a history row has to cross all of it. What SQLite finds for the
+/// words is the store's own test.
 #[test]
-fn history_reaches_the_field_through_the_real_store_and_read_queue() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(ro_store::SqliteStore::open(directory.path()).unwrap());
+fn history_reaches_the_field_through_the_real_read_queue() {
+    let store = Arc::new(FakeStore {
+        history: vec![ro_core::ports::store::HistoryHit {
+            url: "https://www.notion.so/workspace".into(),
+            title: "Notion".into(),
+            last_visit: 1,
+        }],
+        ..Default::default()
+    });
     let (seen, emit) = search_sink();
     let mut shell = Shell::new(
         Arc::new(FakeEngine::default()),
@@ -622,14 +628,6 @@ fn history_reaches_the_field_through_the_real_store_and_read_queue() {
     shell.handle(Command::SetWindowSize(Size::new(1200.0, 800.0)));
     shell.handle(Command::Bootstrap);
     let profile = shell.windows.focused().unwrap().profile;
-    store.record_visit(
-        profile,
-        "https://www.notion.so/workspace".into(),
-        "Notion".into(),
-        ro_core::logins::Jar::Main,
-    );
-    // A loaded test machine can outlast the default barrier.
-    assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));
 
     let queue = crate::store_reads::StoreReadQueue::new();
     shell.store_reads = Some(queue.clone());
@@ -650,20 +648,20 @@ fn history_reaches_the_field_through_the_real_store_and_read_queue() {
         context: Box::new(context),
     });
 
+    assert!(
+        store.history_searches.lock().unwrap().is_empty(),
+        "the shell leaves the read to the worker"
+    );
+
     // Drive the worker exactly as the actor's reader thread does, then hand
     // its reply back the way the command queue would.
-    let reader_store: SharedStore = store.clone();
-    let reader_queue = queue.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        crate::store_reads::run_for_test(reader_store, reader_queue, tx);
+    crate::store_reads::drain_for_test(store.clone(), &queue, |result| {
+        shell.handle(Command::StoreRead(result));
     });
-    let result = rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("the reader must answer a requested history search");
-    queue.stop();
-    worker.join().unwrap();
-    shell.handle(Command::StoreRead(result));
+    assert_eq!(
+        *store.history_searches.lock().unwrap(),
+        [(profile, "notion".to_owned())]
+    );
 
     let last = seen.lock().unwrap().last().unwrap().clone();
     assert!(

@@ -72,6 +72,13 @@ impl WorkChanges {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+
+    /// One look at whether a watcher wakes now, with no wait on the clock.
+    async fn wakes_at_once(changes: &mut WorkChanges, fallback: Duration) -> bool {
+        let mut next = std::pin::pin!(changes.next(fallback));
+        std::future::poll_fn(|cx| std::task::Poll::Ready(next.as_mut().poll(cx).is_ready())).await
+    }
 
     #[tokio::test]
     async fn a_watcher_wakes_on_its_work_changing_and_otherwise_at_the_fallback() {
@@ -79,7 +86,6 @@ mod tests {
         let other = WorkId::generate();
         let mut changes = watch(work);
         let fallback = Duration::from_millis(300);
-        let quick = Duration::from_millis(150);
 
         let started = std::time::Instant::now();
         publish(other);
@@ -90,14 +96,12 @@ mod tests {
         );
 
         publish(work);
-        let started = std::time::Instant::now();
-        changes.next(fallback).await;
-        assert!(started.elapsed() < quick);
+        assert!(wakes_at_once(&mut changes, fallback).await);
 
         // Two changes while the watcher was busy wake it once, not twice.
         publish(work);
         publish(work);
-        changes.next(fallback).await;
+        assert!(wakes_at_once(&mut changes, fallback).await);
         let started = std::time::Instant::now();
         changes.next(fallback).await;
         assert!(started.elapsed() >= fallback);

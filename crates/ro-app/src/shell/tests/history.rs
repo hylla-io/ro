@@ -38,24 +38,22 @@ fn scoped(query: &str, limit: u16, range: HistoryRange) -> HistoryCall {
     }
 }
 
-/// Drives the reader thread the way the actor does and hands its reply back.
+/// Serves everything queued as the reader thread would and hands each reply
+/// back as the actor does.
 pub(super) fn drain_reads(
     shell: &mut Shell,
     store: Arc<FakeStore>,
     queue: crate::store_reads::StoreReadQueue,
 ) {
-    let reader_store: SharedStore = store;
-    let reader_queue = queue.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        crate::store_reads::run_for_test(reader_store, reader_queue, tx);
+    let mut served = 0;
+    crate::store_reads::drain_for_test(store, &queue, |result| {
+        served += 1;
+        shell.handle(Command::StoreRead(result));
     });
-    let result = rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("the reader must answer a requested history call");
-    queue.stop();
-    worker.join().unwrap();
-    shell.handle(Command::StoreRead(result));
+    assert!(
+        served > 0,
+        "the reader must answer a requested history call"
+    );
 }
 
 /// Visits are deduplicated per tab within a second, so each address gets its
